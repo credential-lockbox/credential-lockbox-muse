@@ -62,7 +62,10 @@ describe("KEY_TYPES", () => {
     expect(KEY_TYPES.map((t) => t.name)).toEqual(["classic", "post-quantum"]);
   });
 
-  test("matches the core's table", () => {
+  // A literal copy of the core's table (credential-lockbox DESIGN.md,
+  // "Key types"; consume.py's KEY_TYPES): compare by hand when either
+  // side changes.
+  test("matches a literal copy of the core's table", () => {
     expect(KEY_TYPES).toEqual([
       {
         name: "classic",

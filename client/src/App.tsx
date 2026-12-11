@@ -207,9 +207,9 @@ function expectedRecipientLength(value: string): number {
  * Clean pasted text for the "Your copy" field: strip all whitespace, then
  * if a complete recipient of a listed key type appears anywhere in the
  * stripped text, extract only that token — dropping any leading label
- * ("Public key:"), quotes, or trailing commentary around it. The longest
- * type is tried first, so a post-quantum key is never cut to its first 62
- * characters. If no complete token is found, return the
+ * ("Public key:"), quotes, or trailing commentary around it. A
+ * post-quantum key comes out whole (see extractRecipientToken). If no
+ * complete token is found, return the
  * whitespace-stripped value unchanged so the normal validation messages
  * explain what's wrong. `trimmed` is true only when extraction actually
  * removed non-whitespace matter.
@@ -659,8 +659,8 @@ export function App() {
   const recipientRaw = recipient.replace(/\s/g, "");
   const recipientCheck = validateRecipient(recipientRaw);
   const recipientValid = recipientCheck.ok;
-  // Fingerprints (the same value the core scripts' --fingerprint
-  // prints): the stored key's, and the pasted copy's once it's a
+  // Fingerprints (the format the core scripts' --fingerprint is to
+  // print as well): the stored key's, and the pasted copy's once it's a
   // well-formed key. A 1,959-character post-quantum key can't be
   // compared by eye; its fingerprint can.
   const museFingerprint = useRecipientFingerprint(launchRecipient);
@@ -2398,8 +2398,8 @@ export function App() {
                 }
               >
                 {/* Fingerprint first (wording for Chris to settle in
-                    the PR): the core's --fingerprint prints the same
-                    value, so the comparison is fingerprint to
+                    the PR): the core's --fingerprint is to print the
+                    same value, so the comparison is fingerprint to
                     fingerprint. The whole key follows: inline for a
                     classic key, folded away for a post-quantum one,
                     which no one compares by eye. */}
@@ -2806,7 +2806,7 @@ export function App() {
               </dl>
             </div>
             {encryptError ? (
-              <p className="mt-4 text-base font-medium text-[var(--bad)]" role="alert">
+              <p className="mt-4 break-words text-base font-medium text-[var(--bad)]" role="alert">
                 {encryptError}
               </p>
             ) : null}

@@ -5,8 +5,9 @@
 // recipient checks (server and page), the setDelivery input cap, the
 // paste cleaner's extraction, and the blob header's stanza allowlist. It
 // is the same table the core scripts hold (credential-lockbox DESIGN.md,
-// "Key types"); test/keyShapes.test.ts checks this copy against it and
-// against the core's pinned test vectors.
+// "Key types"). test/keyShapes.test.ts pins this table to a literal copy
+// of the core's (compare the two by hand when either changes) and checks
+// the shapes against the core's pinned test vectors.
 //
 // Three rules keep the table from being an injection point:
 //   1. It is compiled-in constants only. No value in it ever comes from
@@ -68,8 +69,9 @@ export const RECIPIENT_INPUT_CAP = Math.min(
 /** The recipient stanza types a blob's header may carry. */
 export const STANZA_TYPES: readonly string[] = Object.freeze(KEY_TYPES.map((t) => t.stanza));
 
-/** The table's rows, longest prefix first, so a post-quantum key
- * (age1pq1…) is never read as a classic one (age1…). */
+/** The table's rows, longest prefix first. Not load-bearing today: "1"
+ * isn't in the bech32 alphabet, so no classic key can start "age1pq1",
+ * and a prefix alone never decides a type (length and alphabet do). */
 const BY_PREFIX = [...KEY_TYPES].sort((a, b) => b.recipientPrefix.length - a.recipientPrefix.length);
 
 function allBech32(value: string, from: number, to: number): boolean {
@@ -125,9 +127,11 @@ export function recipientShapeError(recipient: string): string | null {
 }
 
 /** Find a complete recipient of a listed type anywhere in the text (with
- * no whitespace in it). The longest listed type is tried first at each
- * position, so a post-quantum key is extracted whole, never cut to a
- * classic key's first 62 characters. Returns null when none is found. */
+ * no whitespace in it), the first one in the text. A post-quantum key is
+ * extracted whole: a classic match can't start inside one, since the "1"
+ * after "age1pq" isn't bech32 and no other "age1" occurs in it. (The
+ * longest type is tried first at each position anyway.) Returns null
+ * when none is found. */
 export function extractRecipientToken(text: string): string | null {
   const byLength = [...KEY_TYPES].sort((a, b) => b.recipientLength - a.recipientLength);
   let at = text.indexOf("age1");
@@ -141,8 +145,9 @@ export function extractRecipientToken(text: string): string | null {
   return null;
 }
 
-/** The key's fingerprint, the same for every type and the same value the
- * core scripts' --fingerprint prints: SHA-256 over the recipient's ASCII
+/** The key's fingerprint, the same for every type, in the format the
+ * maintainer chose for the core scripts' --fingerprint as well (the core
+ * change that prints it there is still to come): SHA-256 over the recipient's ASCII
  * bytes exactly as age-keygen -y prints it (no newline), the first 16
  * bytes, lower-case hex, in 8 groups of 4 separated by single spaces. */
 export async function recipientFingerprint(recipient: string): Promise<string> {
