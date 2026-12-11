@@ -66,7 +66,10 @@ export const RECIPIENT_INPUT_CAP = Math.min(
   RECIPIENT_ABSOLUTE_CEILING,
 );
 
-/** The recipient stanza types a blob's header may carry. */
+/** The recipient stanza types a blob's header may carry. The app is
+ * stricter than the core here: the core's consume.py also accepts
+ * "*-grease" stanzas (rage adds them), while the app accepts exactly one
+ * stanza, since its own library (typage 0.3.1) writes no grease. See #24. */
 export const STANZA_TYPES: readonly string[] = Object.freeze(KEY_TYPES.map((t) => t.stanza));
 
 /** The table's rows, longest prefix first. Not load-bearing today: "1"

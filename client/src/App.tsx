@@ -231,9 +231,14 @@ function useRecipientFingerprint(recipient: string | null | undefined): string |
   useEffect(() => {
     if (!recipientKeyType(value)) return;
     let live = true;
-    void recipientFingerprint(value).then((fingerprint) => {
-      if (live) setState({ value, fingerprint });
-    });
+    // A rejection (no crypto.subtle, say) leaves the fingerprint unshown
+    // ("…") rather than going unhandled.
+    recipientFingerprint(value).then(
+      (fingerprint) => {
+        if (live) setState({ value, fingerprint });
+      },
+      () => undefined,
+    );
     return () => {
       live = false;
     };
