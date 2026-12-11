@@ -1,4 +1,4 @@
-// Credential Lockbox — Wizard Prototype (proto-wizard-1.9.1).
+// Credential Lockbox — Wizard Prototype (proto-wizard-1.9.2).
 //
 // Two wizards:
 //   SETUP — Introduction → Your copy of the key → Sending to Muse
@@ -44,7 +44,9 @@
 // and cannot encrypt.
 //
 // Encryption happens entirely in this page with the bundled
-// `age-encryption` 0.3.1 (typage) library: one X25519 recipient, binary
+// `age-encryption` 0.3.1 (typage) library: one recipient of a listed key
+// type (classic X25519 or post-quantum ML-KEM-768 + X25519, from the
+// table in server/src/keyShapes.ts), binary
 // format, base64 on a single line. The only thing any server action ever
 // receives is the finished ciphertext blob — plaintext never leaves the
 // device.
@@ -54,6 +56,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim, bytesToBase64 } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
+import {
+  KEY_TYPES,
+  STANZA_TYPES,
+  extractRecipientToken,
+  headerStanzaTypes,
+  recipientFingerprint,
+  recipientKeyType,
+  recipientTypeByPrefix,
+} from "../../server/src/keyShapes";
 import { Encrypter } from "age-encryption";
 import { api } from "./api";
 import lockboxIconUrl from "./assets/credential-lockbox-icon.png";
@@ -64,13 +75,13 @@ const FIELDS = actionFields<typeof Actions>();
  * whenever the shipped page changes. A fingerprint change by itself no
  * longer re-runs Setup or the key check — that trigger is the Setup
  * flow's own version (setupVersion, held in the release info). */
-const BUILD_FINGERPRINT = "proto-wizard-1.9.1";
+const BUILD_FINGERPRINT = "proto-wizard-1.9.2";
 
 /** Short build hash shown on the provenance line's second line: the
  * first 8 hex characters of the SHA-256 of BUILD_FINGERPRINT, typed in
  * by hand whenever the fingerprint is bumped (nothing computes it at
  * build time). It identifies the release, not the code: see #4. */
-const BUILD_HASH = "3aa75990";
+const BUILD_HASH = "6e6521fd";
 
 /** Fallback for the release info's setupVersion before it loads (and
  * for an install whose release info predates the field). */
@@ -165,39 +176,69 @@ function byteLen(value: string): number {
 
 function validateRecipient(value: string): { ok: boolean; message: string } {
   if (value.length === 0) return { ok: false, message: "The key is empty." };
-  if (!value.startsWith("age1")) {
+  if (recipientKeyType(value)) return { ok: true, message: "" };
+  const byPrefix = recipientTypeByPrefix(value);
+  if (!byPrefix) {
     return { ok: false, message: "A Muse key starts with “age1”." };
   }
-  if (value.length !== 62) {
+  if (value.length !== byPrefix.recipientLength) {
+    // The classic wording is unchanged; a post-quantum key (age1pq1…)
+    // gets its own length.
+    const kind = byPrefix.name === "classic" ? "A Muse key" : `A ${byPrefix.name} Muse key`;
     return {
       ok: false,
-      message: `A Muse key is 62 characters long — this one is ${value.length}. Check for a missing or extra character.`,
+      message: `${kind} is ${byPrefix.recipientLength.toLocaleString("en-US")} characters long — this one is ${value.length.toLocaleString("en-US")}. Check for a missing or extra character.`,
     };
   }
-  if (!/^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/.test(value)) {
-    return { ok: false, message: "The key contains a character that doesn't belong in an age key." };
-  }
-  return { ok: true, message: "" };
+  return { ok: false, message: "The key contains a character that doesn't belong in an age key." };
 }
 
-const AGE_TOKEN_RE = /age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}/;
+/** The shortest listed recipient: longer pastes are folded away on the
+ * key-details screen. */
+const SHORTEST_RECIPIENT_LENGTH = Math.min(...KEY_TYPES.map((t) => t.recipientLength));
+
+/** The length the key-check field counts toward: the listed type the
+ * value's prefix names, else the first (classic) row. */
+function expectedRecipientLength(value: string): number {
+  return (recipientTypeByPrefix(value) ?? KEY_TYPES[0])?.recipientLength ?? 0;
+}
 
 /**
  * Clean pasted text for the "Your copy" field: strip all whitespace, then
- * if a complete age1 token (age1 + 58 bech32 characters) appears anywhere
- * in the stripped text, extract only that token — dropping any leading
- * label ("Public key:"), quotes, or trailing commentary around it. If no
- * complete token is found, return the whitespace-stripped value unchanged
- * so the normal validation messages explain what's wrong. `trimmed` is
- * true only when extraction actually removed non-whitespace matter.
+ * if a complete recipient of a listed key type appears anywhere in the
+ * stripped text, extract only that token — dropping any leading label
+ * ("Public key:"), quotes, or trailing commentary around it. The longest
+ * type is tried first, so a post-quantum key is never cut to its first 62
+ * characters. If no complete token is found, return the
+ * whitespace-stripped value unchanged so the normal validation messages
+ * explain what's wrong. `trimmed` is true only when extraction actually
+ * removed non-whitespace matter.
  */
 function extractAgeKey(rawInput: string): { value: string; trimmed: boolean } {
   const stripped = rawInput.replace(/\s/g, "");
-  const match = stripped.match(AGE_TOKEN_RE);
-  if (match && match[0]) {
-    return { value: match[0], trimmed: match[0] !== stripped };
+  const token = extractRecipientToken(stripped);
+  if (token) {
+    return { value: token, trimmed: token !== stripped };
   }
   return { value: stripped, trimmed: false };
+}
+
+/** A key's fingerprint, computed once it's a well-formed recipient of a
+ * listed type; null before then (and while it's computing). */
+function useRecipientFingerprint(recipient: string | null | undefined): string | null {
+  const value = recipient?.trim() ?? "";
+  const [state, setState] = useState<{ value: string; fingerprint: string } | null>(null);
+  useEffect(() => {
+    if (!recipientKeyType(value)) return;
+    let live = true;
+    void recipientFingerprint(value).then((fingerprint) => {
+      if (live) setState({ value, fingerprint });
+    });
+    return () => {
+      live = false;
+    };
+  }, [value]);
+  return state && state.value === value ? state.fingerprint : null;
 }
 
 /**
@@ -249,12 +290,12 @@ function headerCheckLine(bytes: Uint8Array): string {
   const end = head.indexOf("\n---");
   const header = end === -1 ? "" : head.slice(0, end);
   const lines = header.split("\n");
-  const stanzas = lines.filter((line) => line.startsWith("-> "));
-  const types = stanzas.map((line) => line.slice(3).split(" ")[0] ?? "");
-  if (lines[0] === "age-encryption.org/v1" && stanzas.length === 1 && types[0] === "X25519") {
-    return "age-encryption.org/v1 · 1 X25519 recipient";
+  const types = headerStanzaTypes(lines);
+  const type = types[0] ?? "";
+  if (lines[0] === "age-encryption.org/v1" && types.length === 1 && STANZA_TYPES.includes(type)) {
+    return `age-encryption.org/v1 · 1 ${type} recipient`;
   }
-  return `Header check: unexpected header (${lines[0] ?? "none"}, ${stanzas.length} stanza(s)) — do not send this`;
+  return `Header check: unexpected header (${lines[0] ?? "none"}, ${types.length} stanza(s)) — do not send this`;
 }
 
 function formatTime(iso: string): string {
@@ -618,6 +659,15 @@ export function App() {
   const recipientRaw = recipient.replace(/\s/g, "");
   const recipientCheck = validateRecipient(recipientRaw);
   const recipientValid = recipientCheck.ok;
+  // Fingerprints (the same value the core scripts' --fingerprint
+  // prints): the stored key's, and the pasted copy's once it's a
+  // well-formed key. A 1,959-character post-quantum key can't be
+  // compared by eye; its fingerprint can.
+  const museFingerprint = useRecipientFingerprint(launchRecipient);
+  const copyFingerprint = useRecipientFingerprint(recipientValid ? recipientRaw : null);
+  const museIsPostQuantum = launchRecipient
+    ? recipientKeyType(launchRecipient.trim())?.name === "post-quantum"
+    : false;
   // The key check is decided SERVER-side (L1): the page sends the
   // pasted copy to the checkKey action, which compares it against the
   // persisted recipient held server-side and pins the confirmation on
@@ -1723,7 +1773,8 @@ export function App() {
             aria-describedby="recipient-help"
           />
           <p id="recipient-help" className="density-hide-compact mt-2 text-sm text-[var(--dim)]">
-            {recipientRaw.length} / 62 characters
+            {recipientRaw.length.toLocaleString("en-US")} /{" "}
+            {expectedRecipientLength(recipientRaw).toLocaleString("en-US")} characters
           </p>
           {pasteTrimmed ? (
             <p className="mt-2 text-sm text-[var(--dim)]" role="status">
@@ -1972,7 +2023,24 @@ export function App() {
                   </>
                 )}
                 <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
-                  <p className="break-all font-mono text-lg leading-relaxed">{museRecipient}</p>
+                  {/* A post-quantum key (1,959 characters) goes in a
+                      smaller, scrolling block: it's saved with Copy or
+                      Download, not read. The fingerprint beside it is
+                      what anyone compares (wording for Chris to settle
+                      in the PR). */}
+                  <p
+                    className={
+                      museIsPostQuantum
+                        ? "max-h-40 overflow-y-auto break-all font-mono text-xs leading-relaxed"
+                        : "break-all font-mono text-lg leading-relaxed"
+                    }
+                  >
+                    {museRecipient}
+                  </p>
+                  <p className="mt-3 text-sm text-[var(--dim)]">
+                    Fingerprint:{" "}
+                    <span className="font-mono text-[var(--text)]">{museFingerprint ?? "…"}</span>
+                  </p>
                 </div>
                 {/* One row (item 31): Copy and Download on the left,
                     About the key right-aligned on the same line. The
@@ -2329,9 +2397,29 @@ export function App() {
                     : "Muse's key (stored in this app)"
                 }
               >
-                <p className="break-all font-mono text-lg leading-relaxed">
-                  {museRecipient.trim()}
-                </p>
+                {/* Fingerprint first (wording for Chris to settle in
+                    the PR): the core's --fingerprint prints the same
+                    value, so the comparison is fingerprint to
+                    fingerprint. The whole key follows: inline for a
+                    classic key, folded away for a post-quantum one,
+                    which no one compares by eye. */}
+                <p className="text-sm text-[var(--dim)]">Fingerprint</p>
+                <p className="font-mono text-lg leading-relaxed">{museFingerprint ?? "…"}</p>
+                {museIsPostQuantum ? (
+                  <details className="mt-3">
+                    <summary className="cursor-pointer text-sm text-[var(--dim)]">
+                      The whole key (post-quantum,{" "}
+                      {museRecipient.trim().length.toLocaleString("en-US")} characters)
+                    </summary>
+                    <p className="mt-2 break-all font-mono text-xs leading-relaxed">
+                      {museRecipient.trim()}
+                    </p>
+                  </details>
+                ) : (
+                  <p className="mt-3 break-all font-mono text-lg leading-relaxed">
+                    {museRecipient.trim()}
+                  </p>
+                )}
               </div>
               <p className="mt-2 text-sm text-[var(--dim)]">
                 This box can't be copied on purpose — paste your copy of Muse's key in the
@@ -2344,7 +2432,30 @@ export function App() {
               </h2>
               <div className="mt-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
                 {recipientRaw ? (
-                  <p className="break-all font-mono text-lg leading-relaxed">{recipientRaw}</p>
+                  <>
+                    {copyFingerprint ? (
+                      <>
+                        <p className="text-sm text-[var(--dim)]">Fingerprint</p>
+                        <p className="font-mono text-lg leading-relaxed">{copyFingerprint}</p>
+                      </>
+                    ) : null}
+                    {recipientRaw.length > SHORTEST_RECIPIENT_LENGTH ? (
+                      <details className={copyFingerprint ? "mt-3" : ""}>
+                        <summary className="cursor-pointer text-sm text-[var(--dim)]">
+                          What you pasted ({recipientRaw.length.toLocaleString("en-US")} characters)
+                        </summary>
+                        <p className="mt-2 break-all font-mono text-xs leading-relaxed">
+                          {recipientRaw}
+                        </p>
+                      </details>
+                    ) : (
+                      <p
+                        className={`break-all font-mono text-lg leading-relaxed${copyFingerprint ? " mt-3" : ""}`}
+                      >
+                        {recipientRaw}
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <p className="text-base text-[var(--dim)]">Nothing pasted yet</p>
                 )}
