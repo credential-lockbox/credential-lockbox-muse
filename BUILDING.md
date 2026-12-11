@@ -12,7 +12,7 @@ This source is a web artifact: a TypeScript Space.
 - `server/src/actions.ts`: the server actions.
 - `server/src/keyShapes.ts`: the table of accepted age key types (classic and post-quantum), and every key-shape check derived from it. The server actions and the page both use it; it's the same table as the core's (credential-lockbox `DESIGN.md`, "Key types").
 - `server/src/schema.ts`: the schema.
-- `test/`: `bun test` checks `keyShapes.ts` against the core's table and its pinned test vectors (`test/vectors/`, copied byte for byte from the core repository's `test/`).
+- `test/`: `bun test` checks `keyShapes.ts` against a copy of the core's table (compare the two by hand when either changes) and against the core's pinned test vectors (`test/vectors/`, copied byte for byte from the core repository's `test/`).
 - `drizzle/`: the Drizzle SQL migrations.
 - `space.json`: the runtime and the slug.
 
