@@ -1,0 +1,4 @@
+# The test vectors are copied byte for byte from the core repository and
+# pinned by SHA-256 in test/keyShapes.test.ts: never convert their line
+# endings, or a CRLF checkout breaks the pinned sums.
+test/vectors/* -text
