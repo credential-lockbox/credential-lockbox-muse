@@ -117,8 +117,50 @@
     {
       "idx": 16,
       "version": "6",
-      "when": 1797004748221,
+      "when": 1796408870324,
       "tag": "0017_record_1_9_2_expected_fingerprint",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796409735048,
+      "tag": "0018_record_1_9_3_expected_fingerprint",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796410784682,
+      "tag": "0019_record_1_9_4_expected_fingerprint",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796410949927,
+      "tag": "0020_rename_default_store_to_own_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796411789416,
+      "tag": "0021_record_1_9_5_expected_fingerprint",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796412646649,
+      "tag": "0022_record_1_9_6_expected_fingerprint",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1797048047413,
+      "tag": "0023_record_1_9_7_expected_fingerprint",
       "breakpoints": true
     }
   ]

@@ -83,14 +83,14 @@ type ReleaseInfoRow = typeof schema.releaseInfo.$inferSelect;
 
 /** The build version this server code ships with. The release-info row is
  * seeded to match it, so a fresh install reports "no release available". */
-const CURRENT_BUILD_VERSION = "proto-wizard-1.9.2";
+const CURRENT_BUILD_VERSION = "proto-wizard-1.9.7";
 
 /** The version of the Setup flow this build ships. Setup re-runs at
  * launch only when the user's completed setupVersion differs from it
  * (or a key change / pending confirmation intervenes). */
 const CURRENT_SETUP_VERSION = "2";
 
-const DEFAULT_STORE_NAME = "Muse's store (prototype)";
+const DEFAULT_STORE_NAME = "this app's own storage (prototype)";
 
 const DEFAULT_RELEASE: ReleaseInfoRow = {
   id: 1,
@@ -305,7 +305,7 @@ export const Actions = {
 
   listSaved: defineAction({
     description:
-      "Lists metadata only (label, short blob hash, saved time, status) for blobs in the prototype store — never blob contents.",
+      "Lists metadata only (label, full blob fingerprint hash and its short form, full recipient hash when recorded, saved time, status) for blobs in the prototype store — never blob contents. The full fingerprint is returned so the page can display it completely and let the user copy it to share with Muse for verification.",
     request: z.object({
       limit: z.number().int().positive().max(100).default(20),
     }),
@@ -314,7 +314,9 @@ export const Actions = {
         z.object({
           id: z.number(),
           label: z.string(),
+          sha256: z.string(),
           sha256Short: z.string(),
+          recipientHash: z.string().nullable(),
           recipientHashShort: z.string().nullable(),
           createdAt: z.string(),
           status: z.string(),
@@ -339,7 +341,9 @@ export const Actions = {
         items: rows.map((row) => ({
           id: row.id,
           label: row.label,
+          sha256: row.sha256,
           sha256Short: row.sha256.slice(0, 16),
+          recipientHash: row.recipientHash ?? null,
           recipientHashShort: row.recipientHash ? row.recipientHash.slice(0, 16) : null,
           createdAt: row.createdAt.toISOString(),
           status: row.status,
