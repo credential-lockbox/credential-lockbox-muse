@@ -1,0 +1,51 @@
+name: CI
+
+# Runs `bun test` on pull requests and on pushes to main. It builds nothing
+# and deploys nothing: a Space is built and shipped only by the builder's
+# tools (BUILDING.md). The tests need only the open-source dependencies.
+#
+# The platform SDK can't be installed here: package.json points at a file
+# that exists only on the platform (/opt/hatch/...). So the job removes it
+# from package.json before installing; nothing the tests import uses it.
+# bun.lock is removed too: it's the platform's lockfile, in a format that
+# needs bun 1.4.0 or later, and it names the same platform-only file. So
+# this job resolves the dependencies fresh, at the versions package.json
+# pins exactly; transitive ones can differ from the install's (#25).
+#
+# NOTE: pr-labels.yml and pr-labels-ci.yml find this workflow by its name
+# ("CI") and its file (ci.yml). If either is renamed, update them too.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Read-only token: nothing here writes to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # The version package.json's packageManager pins.
+          bun-version: 1.3.10
+      - name: Install the test dependencies (without the platform SDK)
+        run: |
+          set -euo pipefail
+          jq 'del(.dependencies["@hatch/space-sdk"])' package.json > package.json.ci
+          mv package.json.ci package.json
+          rm -f bun.lock
+          bun install
+      - name: Test
+        run: bun test

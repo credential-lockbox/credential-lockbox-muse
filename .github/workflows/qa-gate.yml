@@ -23,8 +23,9 @@ name: QA Gate
 # ruleset: if it is renamed, update the ruleset, or every PR waits on a check
 # that never comes.
 #
-# This repository has no label automation (no pr-labels.yml), so this workflow
-# also does the one label job the gate needs: when a PR is opened, reopened or
+# This workflow also does the one label job the gate needs, rather than
+# leave it to pr-labels.yml (which removes QA Approved on a push as well, among
+# its other label changes): when a PR is opened, reopened or
 # pushed to, it removes QA Approved, since that commit hasn't been approved. The
 # maintainer applies it again after re-checking. A removal made with
 # GITHUB_TOKEN doesn't trigger this workflow again; the run has already posted
