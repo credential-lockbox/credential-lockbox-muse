@@ -1,4 +1,4 @@
-// Credential Lockbox — Wizard Prototype (proto-wizard-1.9.2).
+// Credential Lockbox — Wizard Prototype (proto-wizard-1.9.6).
 //
 // Two wizards:
 //   SETUP — Introduction → Your copy of the key → Sending to Muse
@@ -44,9 +44,7 @@
 // and cannot encrypt.
 //
 // Encryption happens entirely in this page with the bundled
-// `age-encryption` 0.3.1 (typage) library: one recipient of a listed key
-// type (classic X25519 or post-quantum ML-KEM-768 + X25519, from the
-// table in server/src/keyShapes.ts), binary
+// `age-encryption` 0.3.1 (typage) library: one X25519 recipient, binary
 // format, base64 on a single line. The only thing any server action ever
 // receives is the finished ciphertext blob — plaintext never leaves the
 // device.
@@ -56,15 +54,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim, bytesToBase64 } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
-import {
-  KEY_TYPES,
-  STANZA_TYPES,
-  extractRecipientToken,
-  headerStanzaTypes,
-  recipientFingerprint,
-  recipientKeyType,
-  recipientTypeByPrefix,
-} from "../../server/src/keyShapes";
 import { Encrypter } from "age-encryption";
 import { api } from "./api";
 import lockboxIconUrl from "./assets/credential-lockbox-icon.png";
@@ -75,13 +64,13 @@ const FIELDS = actionFields<typeof Actions>();
  * whenever the shipped page changes. A fingerprint change by itself no
  * longer re-runs Setup or the key check — that trigger is the Setup
  * flow's own version (setupVersion, held in the release info). */
-const BUILD_FINGERPRINT = "proto-wizard-1.9.2";
+const BUILD_FINGERPRINT = "proto-wizard-1.9.6";
 
 /** Short build hash shown on the provenance line's second line: the
  * first 8 hex characters of the SHA-256 of BUILD_FINGERPRINT, typed in
  * by hand whenever the fingerprint is bumped (nothing computes it at
  * build time). It identifies the release, not the code: see #4. */
-const BUILD_HASH = "6e6521fd";
+const BUILD_HASH = "9db29104";
 
 /** Fallback for the release info's setupVersion before it loads (and
  * for an install whose release info predates the field). */
@@ -176,74 +165,39 @@ function byteLen(value: string): number {
 
 function validateRecipient(value: string): { ok: boolean; message: string } {
   if (value.length === 0) return { ok: false, message: "The key is empty." };
-  if (recipientKeyType(value)) return { ok: true, message: "" };
-  const byPrefix = recipientTypeByPrefix(value);
-  if (!byPrefix) {
+  if (!value.startsWith("age1")) {
     return { ok: false, message: "A Muse key starts with “age1”." };
   }
-  if (value.length !== byPrefix.recipientLength) {
-    // The classic wording is unchanged; a post-quantum key (age1pq1…)
-    // gets its own length.
-    const kind = byPrefix.name === "classic" ? "A Muse key" : `A ${byPrefix.name} Muse key`;
+  if (value.length !== 62) {
     return {
       ok: false,
-      message: `${kind} is ${byPrefix.recipientLength.toLocaleString("en-US")} characters long — this one is ${value.length.toLocaleString("en-US")}. Check for a missing or extra character.`,
+      message: `A Muse key is 62 characters long — this one is ${value.length}. Check for a missing or extra character.`,
     };
   }
-  return { ok: false, message: "The key contains a character that doesn't belong in an age key." };
+  if (!/^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/.test(value)) {
+    return { ok: false, message: "The key contains a character that doesn't belong in an age key." };
+  }
+  return { ok: true, message: "" };
 }
 
-/** The shortest listed recipient: longer pastes are folded away on the
- * key-details screen. */
-const SHORTEST_RECIPIENT_LENGTH = Math.min(...KEY_TYPES.map((t) => t.recipientLength));
-
-/** The length the key-check field counts toward: the listed type the
- * value's prefix names, else the first (classic) row. */
-function expectedRecipientLength(value: string): number {
-  return (recipientTypeByPrefix(value) ?? KEY_TYPES[0])?.recipientLength ?? 0;
-}
+const AGE_TOKEN_RE = /age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}/;
 
 /**
  * Clean pasted text for the "Your copy" field: strip all whitespace, then
- * if a complete recipient of a listed key type appears anywhere in the
- * stripped text, extract only that token — dropping any leading label
- * ("Public key:"), quotes, or trailing commentary around it. A
- * post-quantum key comes out whole (see extractRecipientToken). If no
- * complete token is found, return the
- * whitespace-stripped value unchanged so the normal validation messages
- * explain what's wrong. `trimmed` is true only when extraction actually
- * removed non-whitespace matter.
+ * if a complete age1 token (age1 + 58 bech32 characters) appears anywhere
+ * in the stripped text, extract only that token — dropping any leading
+ * label ("Public key:"), quotes, or trailing commentary around it. If no
+ * complete token is found, return the whitespace-stripped value unchanged
+ * so the normal validation messages explain what's wrong. `trimmed` is
+ * true only when extraction actually removed non-whitespace matter.
  */
 function extractAgeKey(rawInput: string): { value: string; trimmed: boolean } {
   const stripped = rawInput.replace(/\s/g, "");
-  const token = extractRecipientToken(stripped);
-  if (token) {
-    return { value: token, trimmed: token !== stripped };
+  const match = stripped.match(AGE_TOKEN_RE);
+  if (match && match[0]) {
+    return { value: match[0], trimmed: match[0] !== stripped };
   }
   return { value: stripped, trimmed: false };
-}
-
-/** A key's fingerprint, computed once it's a well-formed recipient of a
- * listed type; null before then (and while it's computing). */
-function useRecipientFingerprint(recipient: string | null | undefined): string | null {
-  const value = recipient?.trim() ?? "";
-  const [state, setState] = useState<{ value: string; fingerprint: string } | null>(null);
-  useEffect(() => {
-    if (!recipientKeyType(value)) return;
-    let live = true;
-    // A rejection (no crypto.subtle, say) leaves the fingerprint unshown
-    // ("…") rather than going unhandled.
-    recipientFingerprint(value).then(
-      (fingerprint) => {
-        if (live) setState({ value, fingerprint });
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [value]);
-  return state && state.value === value ? state.fingerprint : null;
 }
 
 /**
@@ -295,12 +249,32 @@ function headerCheckLine(bytes: Uint8Array): string {
   const end = head.indexOf("\n---");
   const header = end === -1 ? "" : head.slice(0, end);
   const lines = header.split("\n");
-  const types = headerStanzaTypes(lines);
-  const type = types[0] ?? "";
-  if (lines[0] === "age-encryption.org/v1" && types.length === 1 && STANZA_TYPES.includes(type)) {
-    return `age-encryption.org/v1 · 1 ${type} recipient`;
+  const stanzas = lines.filter((line) => line.startsWith("-> "));
+  const types = stanzas.map((line) => line.slice(3).split(" ")[0] ?? "");
+  if (lines[0] === "age-encryption.org/v1" && stanzas.length === 1 && types[0] === "X25519") {
+    return "age-encryption.org/v1 · 1 X25519 recipient";
   }
-  return `Header check: unexpected header (${lines[0] ?? "none"}, ${types.length} stanza(s)) — do not send this`;
+  return `Header check: unexpected header (${lines[0] ?? "none"}, ${stanzas.length} stanza(s)) — do not send this`;
+}
+
+/** The ONE message the user pastes to Muse after a save: service and
+ * fingerprint together, so there is never a second thing to copy. The
+ * closing lines ask Muse to VERIFY — and spell out what verifying
+ * means, because the bare word left the user asking how anyone was
+ * supposed to do it (2026-12-04): Muse calculates the fingerprint of
+ * the credential it retrieves for the service, compares it with the
+ * fingerprint in this message, uses the credential only on an exact
+ * match, and reports the result back. Every step in those lines is
+ * Muse's job; the on-screen text beside the button says so, so the
+ * user never reads the message as an instruction to them. */
+function tellMuseMessage(label: string, sha256: string): string {
+  return [
+    "I saved a credential in Credential Lockbox.",
+    `Service: ${label}`,
+    `Fingerprint: ${sha256}`,
+    "Please verify it before using the credential: calculate the fingerprint of the credential you retrieve for this service and compare it with the fingerprint above.",
+    "Only use it if they match exactly, and tell me whether they matched.",
+  ].join("\n");
 }
 
 function formatTime(iso: string): string {
@@ -620,7 +594,7 @@ export function App() {
     queryFn: () => api.getReleaseInfo({}),
   });
   const release = releaseQuery.data;
-  const storeName = release?.storeName ?? "Muse's store (prototype)";
+  const storeName = release?.storeName ?? "this app's own storage (prototype)";
   // The Setup flow's version in this build, as recorded in the release
   // info the agent maintains. Setup re-runs at launch only when the
   // user's completed setupVersion differs from this.
@@ -664,15 +638,6 @@ export function App() {
   const recipientRaw = recipient.replace(/\s/g, "");
   const recipientCheck = validateRecipient(recipientRaw);
   const recipientValid = recipientCheck.ok;
-  // Fingerprints (the format the core scripts' --fingerprint is to
-  // print as well): the stored key's, and the pasted copy's once it's a
-  // well-formed key. A 1,959-character post-quantum key can't be
-  // compared by eye; its fingerprint can.
-  const museFingerprint = useRecipientFingerprint(launchRecipient);
-  const copyFingerprint = useRecipientFingerprint(recipientValid ? recipientRaw : null);
-  const museIsPostQuantum = launchRecipient
-    ? recipientKeyType(launchRecipient.trim())?.name === "post-quantum"
-    : false;
   // The key check is decided SERVER-side (L1): the page sends the
   // pasted copy to the checkKey action, which compares it against the
   // persisted recipient held server-side and pins the confirmation on
@@ -1167,14 +1132,38 @@ export function App() {
   // run restarts.
   const [blobCopied, setBlobCopied] = useState(false);
 
-  // Encrypt Step 4 — save receipt
+  // Encrypt Step 4 — save receipt. The FULL fingerprint (sha256, all
+  // 64 hex characters) is kept and displayed — never only the short
+  // form — so the user can read it, select it, or copy it to share
+  // with Muse for a full-fingerprint check.
   const [receipt, setReceipt] = useState<{
     label: string;
+    sha256: string;
     sha256Short: string;
     createdAt: string;
     status: string;
   } | null>(null);
   const [saveError, setSaveError] = useState("");
+  // Copy confirmations, on the buttons themselves (same pattern as
+  // the blob Copy button): the receipt's "Copy"
+  // button, and on the sent-items list whichever item's button was
+  // last used.
+  const [tellCopied, setTellCopied] = useState(false);
+  const [copiedSentKey, setCopiedSentKey] = useState<string | null>(null);
+  // The Receipt's message preview is collapsed by default: the user
+  // can expand it to see exactly what the Copy button copies, but it
+  // doesn't take up the screen unless they ask for it.
+  const [showTellMessage, setShowTellMessage] = useState(false);
+
+  async function copyFingerprint(text: string, onCopied: () => void) {
+    try {
+      await navigator.clipboard.writeText(text);
+      onCopied();
+    } catch {
+      // No check mark: the copy did not happen. The fingerprint stays
+      // fully visible and selectable for a manual copy.
+    }
+  }
 
   const savedList = useQuery({
     queryKey: ["saved-blobs"],
@@ -1198,10 +1187,13 @@ export function App() {
       if (result.ok && result.receipt) {
         setReceipt({
           label: result.receipt.label,
+          sha256: result.receipt.sha256,
           sha256Short: result.receipt.sha256Short,
           createdAt: result.receipt.createdAt,
           status: result.receipt.status,
         });
+        setTellCopied(false);
+        setShowTellMessage(false);
         setSaveError("");
         recordCompletionOnce();
         void queryClient.invalidateQueries({ queryKey: ["saved-blobs"] });
@@ -1321,6 +1313,7 @@ export function App() {
       setBlob(b64);
       setCheckLine(headerCheckLine(base64ToBytes(b64)));
       setReceipt(null);
+      setTellCopied(false);
       setSaveError("");
       setBlobCopied(false);
       completionRecordedRef.current = false;
@@ -1374,6 +1367,8 @@ export function App() {
     setEncryptError("");
     setBlobCopied(false);
     setReceipt(null);
+    setTellCopied(false);
+    setCopiedSentKey(null);
     setSaveError("");
     if (prefs?.setupCompleted) {
       setScreen({ kind: "encrypt", step: 1 });
@@ -1778,8 +1773,7 @@ export function App() {
             aria-describedby="recipient-help"
           />
           <p id="recipient-help" className="density-hide-compact mt-2 text-sm text-[var(--dim)]">
-            {recipientRaw.length.toLocaleString("en-US")} /{" "}
-            {expectedRecipientLength(recipientRaw).toLocaleString("en-US")} characters
+            {recipientRaw.length} / 62 characters
           </p>
           {pasteTrimmed ? (
             <p className="mt-2 text-sm text-[var(--dim)]" role="status">
@@ -2028,24 +2022,7 @@ export function App() {
                   </>
                 )}
                 <div className="mt-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
-                  {/* A post-quantum key (1,959 characters) goes in a
-                      smaller, scrolling block: it's saved with Copy or
-                      Download, not read. The fingerprint beside it is
-                      what anyone compares (wording for Chris to settle
-                      in the PR). */}
-                  <p
-                    className={
-                      museIsPostQuantum
-                        ? "max-h-40 overflow-y-auto break-all font-mono text-xs leading-relaxed"
-                        : "break-all font-mono text-lg leading-relaxed"
-                    }
-                  >
-                    {museRecipient}
-                  </p>
-                  <p className="mt-3 text-sm text-[var(--dim)]">
-                    Fingerprint:{" "}
-                    <span className="font-mono text-[var(--text)]">{museFingerprint ?? "…"}</span>
-                  </p>
+                  <p className="break-all font-mono text-lg leading-relaxed">{museRecipient}</p>
                 </div>
                 {/* One row (item 31): Copy and Download on the left,
                     About the key right-aligned on the same line. The
@@ -2402,29 +2379,9 @@ export function App() {
                     : "Muse's key (stored in this app)"
                 }
               >
-                {/* Fingerprint first (wording for Chris to settle in
-                    the PR): the core's --fingerprint is to print the
-                    same value, so the comparison is fingerprint to
-                    fingerprint. The whole key follows: inline for a
-                    classic key, folded away for a post-quantum one,
-                    which no one compares by eye. */}
-                <p className="text-sm text-[var(--dim)]">Fingerprint</p>
-                <p className="font-mono text-lg leading-relaxed">{museFingerprint ?? "…"}</p>
-                {museIsPostQuantum ? (
-                  <details className="mt-3">
-                    <summary className="cursor-pointer text-sm text-[var(--dim)]">
-                      The whole key (post-quantum,{" "}
-                      {museRecipient.trim().length.toLocaleString("en-US")} characters)
-                    </summary>
-                    <p className="mt-2 break-all font-mono text-xs leading-relaxed">
-                      {museRecipient.trim()}
-                    </p>
-                  </details>
-                ) : (
-                  <p className="mt-3 break-all font-mono text-lg leading-relaxed">
-                    {museRecipient.trim()}
-                  </p>
-                )}
+                <p className="break-all font-mono text-lg leading-relaxed">
+                  {museRecipient.trim()}
+                </p>
               </div>
               <p className="mt-2 text-sm text-[var(--dim)]">
                 This box can't be copied on purpose — paste your copy of Muse's key in the
@@ -2437,30 +2394,7 @@ export function App() {
               </h2>
               <div className="mt-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
                 {recipientRaw ? (
-                  <>
-                    {copyFingerprint ? (
-                      <>
-                        <p className="text-sm text-[var(--dim)]">Fingerprint</p>
-                        <p className="font-mono text-lg leading-relaxed">{copyFingerprint}</p>
-                      </>
-                    ) : null}
-                    {recipientRaw.length > SHORTEST_RECIPIENT_LENGTH ? (
-                      <details className={copyFingerprint ? "mt-3" : ""}>
-                        <summary className="cursor-pointer text-sm text-[var(--dim)]">
-                          What you pasted ({recipientRaw.length.toLocaleString("en-US")} characters)
-                        </summary>
-                        <p className="mt-2 break-all font-mono text-xs leading-relaxed">
-                          {recipientRaw}
-                        </p>
-                      </details>
-                    ) : (
-                      <p
-                        className={`break-all font-mono text-lg leading-relaxed${copyFingerprint ? " mt-3" : ""}`}
-                      >
-                        {recipientRaw}
-                      </p>
-                    )}
-                  </>
+                  <p className="break-all font-mono text-lg leading-relaxed">{recipientRaw}</p>
                 ) : (
                   <p className="text-base text-[var(--dim)]">Nothing pasted yet</p>
                 )}
@@ -2472,30 +2406,79 @@ export function App() {
         ) : screen.kind === "sentitems" ? (
           <section aria-label="Sent to Muse in this prototype" className="flex flex-1 flex-col">
             <h1 className="screen-heading text-3xl font-bold leading-tight">Sent to Muse in this prototype</h1>
+            <p className="mt-2 text-base font-medium leading-relaxed">
+              To tell Muse about an item, tap its <strong>Copy</strong> button — it copies the
+              service and fingerprint together in one message. Paste that one message into your
+              Muse chat. You don't need to copy anything separately. The fingerprint is a check
+              code for the saved credential: you don't check it yourself — the message asks Muse
+              to check it and tell you the result.
+            </p>
             <p className="mt-2 text-sm text-[var(--dim)]">Test items only. Showing the newest 20.</p>
             {(savedList.data?.items ?? []).length === 0 ? (
               <p className="mt-3 text-base text-[var(--dim)]">Nothing sent yet.</p>
             ) : null}
             {/* Stacked rows (item B): the item's name on its own
-                line, then the hash on its own line, then the date on
-                its own line — nothing is squeezed onto one line or
-                ellipsized, and the list flows in the content region,
-                which scrolls as a whole, so every card renders whole
-                and every item is reachable. */}
+                line, then the FULL fingerprint on ONE line (never
+                wrapped mid-value and never ellipsized — the line
+                scrolls horizontally inside its own box, exactly as
+                the Receipt preview renders the same value), then the
+                date. The list flows in the content region, which
+                scrolls as a whole, so every card renders whole and
+                every item is reachable. The fingerprint's Copy button
+                lets it be shared with Muse for a full-fingerprint
+                check. */}
             <ul className="sent-list mt-3 flex flex-col gap-2">
               {(savedList.data?.items ?? []).map((item) => (
                 <li
                   key={item.id}
                   className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3"
                 >
-                  <span className="block font-medium">{item.label}</span>
-                  <span className="mt-1 block font-mono text-xs text-[var(--dim)]">{item.sha256Short}…</span>
-                  {item.recipientHashShort ? (
-                    <span className="mt-1 block font-mono text-xs text-[var(--dim)]">
-                      Key hash: {item.recipientHashShort}…
-                    </span>
+                  <span className="block text-lg font-semibold">{item.label}</span>
+                  <button
+                    type="button"
+                    aria-label={`Copy for ${item.label}`}
+                    onClick={() =>
+                      void copyFingerprint(tellMuseMessage(item.label, item.sha256), () =>
+                        setCopiedSentKey(`${item.id}-msg`),
+                      )
+                    }
+                    className="mt-2 min-h-[52px] w-full rounded-full bg-[var(--accent)] px-4 text-base font-bold text-white dark:text-[#0b1512]"
+                  >
+                    {copiedSentKey === `${item.id}-msg` ? "✓ Copied" : "Copy"}
+                  </button>
+                  <span className="mt-3 block text-xs text-[var(--dim)]">Fingerprint (already in the message above):</span>
+                  <span className="mt-0.5 block overflow-x-auto whitespace-nowrap font-mono text-xs leading-relaxed text-[var(--dim)]">{item.sha256}</span>
+                  <button
+                    type="button"
+                    aria-label={`Copy fingerprint for ${item.label}`}
+                    onClick={() =>
+                      void copyFingerprint(item.sha256, () => setCopiedSentKey(`${item.id}-fp`))
+                    }
+                    className="mt-1 min-h-[36px] rounded-full border-2 border-[var(--accent)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--accent)]"
+                  >
+                    {copiedSentKey === `${item.id}-fp` ? "✓ Copied" : "Copy fingerprint only"}
+                  </button>
+                  {item.recipientHash ? (
+                    <>
+                      <span className="mt-2 block text-xs text-[var(--dim)]">Key hash:</span>
+                      <span className="mt-0.5 block overflow-x-auto whitespace-nowrap font-mono text-xs leading-relaxed text-[var(--dim)]">
+                        {item.recipientHash}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Copy key hash for ${item.label}`}
+                        onClick={() =>
+                          void copyFingerprint(item.recipientHash ?? "", () =>
+                            setCopiedSentKey(`${item.id}-key`),
+                          )
+                        }
+                        className="mt-1 min-h-[36px] rounded-full border-2 border-[var(--accent)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--accent)]"
+                      >
+                        {copiedSentKey === `${item.id}-key` ? "✓ Copied" : "Copy key hash"}
+                      </button>
+                    </>
                   ) : null}
-                  <span className="mt-1 block text-xs text-[var(--dim)]">{formatTime(item.createdAt)}</span>
+                  <span className="mt-2 block text-xs text-[var(--dim)]">{formatTime(item.createdAt)}</span>
                 </li>
               ))}
             </ul>
@@ -2537,37 +2520,65 @@ export function App() {
           </section>
         ) : screen.kind === "receipt" ? (
           <section aria-label="Receipt" className="flex flex-1 flex-col">
-            <h1 className="screen-heading text-3xl font-bold leading-tight">It's encrypted and saved</h1>
+            <h1 className="screen-heading text-3xl font-bold leading-tight">It's saved — now tell Muse</h1>
             {receipt ? (
-              <div className="receipt-card mt-5 rounded-[var(--radius)] border border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-4" role="status">
-                <h2 className="text-lg font-semibold">Sent to Muse directly</h2>
-                <dl className="receipt-dl mt-2 text-base">
-                  <div className="flex items-baseline justify-between gap-4">
-                    <dt className="shrink-0 whitespace-nowrap text-[var(--dim)]">Service:</dt>
-                    <dd className="min-w-0 break-words text-right font-medium">{receipt.label}</dd>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-4">
-                    <dt className="shrink-0 whitespace-nowrap text-[var(--dim)]">Saved to:</dt>
-                    <dd className="min-w-0 break-words text-right font-medium">{storeName}</dd>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-4">
-                    <dt className="shrink-0 whitespace-nowrap text-[var(--dim)]">Fingerprint:</dt>
-                    <dd className="min-w-0 truncate font-mono text-sm">{receipt.sha256Short}…</dd>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-4">
-                    <dt className="shrink-0 whitespace-nowrap text-[var(--dim)]">Saved at:</dt>
-                    <dd className="min-w-0 text-right">{formatTime(receipt.createdAt)}</dd>
-                  </div>
-                  <div className="flex items-baseline justify-between gap-4">
-                    <dt className="shrink-0 whitespace-nowrap text-[var(--dim)]">Status:</dt>
-                    <dd className="min-w-0 text-right font-medium">{receipt.status}</dd>
-                  </div>
-                </dl>
-                <p className="mt-3 text-sm text-[var(--dim)]">
-                  Tell your Muse the service name — “{receipt.label}” — and it can fetch what
-                  you sent.
-                </p>
-              </div>
+              <>
+                {/* THE next step — first, biggest, in full-contrast text.
+                    One tap copies service + fingerprint together as a
+                    single ready-made message, so the user never has to
+                    copy the fingerprint (or anything else) separately. */}
+                <div className="mt-4 rounded-[var(--radius)] border-2 border-[var(--accent)] bg-[var(--accent-soft)] px-4 py-4" role="status">
+                  <h2 className="text-2xl font-bold leading-tight">One last step</h2>
+                  <p className="mt-2 text-lg font-medium leading-relaxed text-[var(--text)]">
+                    Tap the Copy button — it copies <strong>one</strong> ready-made message with
+                    the service name and the fingerprint together. Then paste that one message
+                    into your Muse chat. That's it — you don't need to copy anything else. The
+                    fingerprint is a check code for what you saved: you don't check it — the
+                    message asks Muse to check it and tell you the result.
+                  </p>
+                  <button
+                    type="button"
+                    aria-label="Copy"
+                    onClick={() =>
+                      void copyFingerprint(tellMuseMessage(receipt.label, receipt.sha256), () =>
+                        setTellCopied(true),
+                      )
+                    }
+                    className="mt-4 min-h-[64px] w-full rounded-full bg-[var(--accent)] px-5 text-xl font-bold text-white dark:text-[#0b1512]"
+                  >
+                    {tellCopied ? "✓ Copied" : "Copy"}
+                  </button>
+                  {/* The copied confirmation lives on the button alone —
+                      no confirmation line under it (the user, 2026-12-04:
+                      saying it twice is noise). */}
+                  {/* The message text stays on the screen but collapsed:
+                      a toggle reveals it for anyone who wants to see
+                      exactly what the Copy button copies. */}
+                  <button
+                    type="button"
+                    aria-expanded={showTellMessage}
+                    aria-label={showTellMessage ? "Hide the message" : "Show the message"}
+                    onClick={() => setShowTellMessage((v) => !v)}
+                    className="mt-4 text-base font-medium text-[var(--accent)] underline underline-offset-4"
+                  >
+                    {showTellMessage ? "Hide the message" : "Show the message it copies"}
+                  </button>
+                  {showTellMessage ? (
+                    /* EXACTLY means exactly: each line of the message is
+                       one line here — whitespace-pre with horizontal
+                       scrolling inside the box and small mono type, so
+                       the fingerprint never wraps mid-value. */
+                    <pre className="mt-2 overflow-x-auto whitespace-pre rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3 py-3 font-mono text-xs leading-relaxed">{tellMuseMessage(receipt.label, receipt.sha256)}</pre>
+                  ) : null}
+                </div>
+                {/* No "Saved details" card on this screen: it made the
+                    page long enough to scroll, and the scrolling is
+                    what interleaved the heading with this panel and
+                    clipped it. The same details (service, fingerprint,
+                    saved time) live in the Sent items list. With only
+                    the heading and this panel, the screen fits one
+                    phone viewport with no scrolling. */}
+              </>
             ) : null}
           </section>
         ) : (
@@ -2648,8 +2659,8 @@ export function App() {
           >
             <h1 className="screen-heading text-3xl font-bold leading-tight">Enter the details</h1>
             <p className="density-hide-compact mt-3 text-base leading-relaxed">
-              Only the fields for a {TYPE_OPTIONS.find((o) => o.value === credType)?.label.toLowerCase()}{" "}
-              are shown.
+              Only the fields for {credType === "apikey" ? "an" : "a"}{" "}
+              {TYPE_OPTIONS.find((o) => o.value === credType)?.label.toLowerCase()} are shown.
             </p>
             <div className="fields-col mt-5 flex flex-col gap-4">
               {fieldDefs.map((def) => {
@@ -2811,7 +2822,7 @@ export function App() {
               </dl>
             </div>
             {encryptError ? (
-              <p className="mt-4 break-words text-base font-medium text-[var(--bad)]" role="alert">
+              <p className="mt-4 text-base font-medium text-[var(--bad)]" role="alert">
                 {encryptError}
               </p>
             ) : null}

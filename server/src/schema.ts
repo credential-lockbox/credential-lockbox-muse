@@ -68,7 +68,7 @@ export const releaseInfo = sqliteTable("release_info", {
   latestVersion: text("latest_version").notNull(),
   releaseKind: text("release_kind", { enum: ["update", "upgrade"] }).notNull().default("update"),
   releaseNote: text("release_note"),
-  storeName: text("store_name").notNull().default("Muse's store (prototype)"),
+  storeName: text("store_name").notNull().default("this app's own storage (prototype)"),
   // The version of the Setup flow itself. The page re-runs Setup at
   // launch only when the user's completed setupVersion differs from
   // this (or a key change / pending confirmation intervenes).
