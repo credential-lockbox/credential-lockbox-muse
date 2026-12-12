@@ -24,11 +24,12 @@ This source is a web artifact: a TypeScript Space.
 - **A change to the live prototype goes through its owner's Muse.** The Muse finds the Space among its existing artifacts (the slug is in `space.json`; an owner may have more than one Credential Lockbox Space) and requests the change by describing the edit. That starts a builder to make it.
 - **This repository's source changes in a pull request** (new with this document), so it stays the record of what the Space is built from.
 - **The maintainer's sign-off.** main's ruleset requires one approving review from an account with write access that didn't make the last push, and dismisses it when new commits are pushed. The maintainer also applies `QA Approved`, and the `QA Gate` status (`.github/workflows/qa-gate.yml`) turns green when the maintainer's account applied it last, while the current head commit was the head: after that commit's first `QA Gate` status, and after the PR's last force-push, reopen or base change. A push, open or reopen removes `QA Approved`, since that commit hasn't been approved. `QA Gate` holds back a merge only once it's a required check in main's ruleset; until then it's a signal. While the QA sessions act under the maintainer's account, neither check can tell their approval from the maintainer's.
-- **CI and PR labels.** `.github/workflows/ci.yml` runs `bun test` on every pull request and on pushes to main. It builds and deploys nothing. It installs the dependencies without the platform SDK and without `bun.lock` (see "What's here"). `pr-labels.yml` and `pr-labels-ci.yml` move a PR's workflow labels, as in the core repository:
+- **CI and PR labels.** `.github/workflows/ci.yml` runs `bun test` on pull requests into main and on pushes to main. It builds and deploys nothing. It installs the dependencies without the platform SDK and without `bun.lock` (see "What's here"). `pr-labels.yml` and `pr-labels-ci.yml` move a PR's workflow labels, as in the core repository:
   - A push sets `Awaiting CI` and clears the QA and Muse verdict labels.
   - CI's result moves `Awaiting CI` to `Ready for QA` or `CI Failed`.
   - Each workflow label removes the ones it replaces; for example, `QA Active` removes `Ready for QA`.
   - `Dev Active` holds a PR back from `Ready for QA` until it's removed.
+  - A pull request from a fork isn't labeled automatically: the maintainer labels it by hand.
 - **A source export that reaches GitHub under the maintainer's account is pushed by the Dev bot instead,** cherry-picked onto a branch of its own. That way the maintainer isn't the last pusher, and can approve it.
 
 ## A Space's data
