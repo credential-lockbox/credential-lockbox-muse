@@ -39,6 +39,7 @@
   --dim: #5f6f6b;
   --border: #dde5e2;
   --accent: #0f766e;
+  --on-accent: #ffffff;
   --accent-soft: #e6f4f1;
   --warn-bg: #fdf3e0;
   --warn-text: #8a5410;
@@ -60,6 +61,7 @@
     --dim: #9db3ad;
     --border: #2b3532;
     --accent: #2dd4bf;
+    --on-accent: #042f2e;
     --accent-soft: #14332e;
     --warn-bg: #3a2c12;
     --warn-text: #f2c979;
@@ -208,8 +210,8 @@
 /* The password strength meter (proto-wizard-1.2): a slim red→green
    gradient track directly under the password field (Username & password
    only), with a pointer whose position is the strength score. Position
-   carries the meaning; the color only decorates it. While the field is
-   empty the meter is disabled: a muted gray track and the pointer
+   carries the meaning; the colour only decorates it. While the field is
+   empty the meter is disabled: a muted grey track and the pointer
    parked at the left end. */
 .strength-meter {
   position: relative;
@@ -273,7 +275,7 @@
 /* The Receipt screen's panel: one stacked row per pair at EVERY density
    — label left (never wraps), value right-aligned in its own row. A
    two-column grid let long values (the saved-at date) run into the
-   neighboring cell and overlap its text. */
+   neighbouring cell and overlap its text. */
 .receipt-dl {
   display: flex;
   flex-direction: column;
