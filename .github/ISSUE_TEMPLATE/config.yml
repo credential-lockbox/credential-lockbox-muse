@@ -1,0 +1,15 @@
+# config.yml and security_contact.yml are copies of credential-lockbox/.github's
+# (.github/ISSUE_TEMPLATE/), and so is feature_request.yml apart from its Area
+# options: change them there and here together. A repository with its own
+# ISSUE_TEMPLATE folder gets none of the organization's templates.
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem (privately)
+    url: https://github.com/credential-lockbox/.github/blob/main/SECURITY.md#reporting-a-problem
+    about: Never in a public issue. Use the repository's Security and quality tab, Report a vulnerability; SECURITY.md has the direct links.
+  - name: What Credential Lockbox is, and the projects
+    url: https://github.com/credential-lockbox
+    about: The organization page lists each project and where it stands.
+  - name: How to contribute
+    url: https://github.com/credential-lockbox/.github/blob/main/CONTRIBUTING.md
+    about: Contributions come in as issues; pull requests are opened by collaborators.
