@@ -7,14 +7,14 @@ body:
       value: |
         Thanks for reporting. This form is for the app in this repository: the Muse Space you encrypt in. A bug in the handoff scripts, `consume.py` or the agent's side belongs in [credential-lockbox/credential-lockbox](https://github.com/credential-lockbox/credential-lockbox/issues/new/choose).
 
-        **An exploitable security flaw never goes here:** report it privately instead (SECURITY.md).
+        **An exploitable security flaw never goes here:** report it privately instead ([SECURITY.md](https://github.com/credential-lockbox/.github/blob/main/SECURITY.md#reporting-a-problem)).
         Never paste a credential, a private key or a real blob. Use a dummy credential to reproduce. No recipient, fingerprint or store account is needed either.
   - type: input
     id: build
     attributes:
       label: App build
-      description: "The version on the app's About this build screen (Setup & reset, the gear button), such as `proto-wizard-1.9.7`. Add the commit if you know it."
-      placeholder: "proto-wizard-1.9.7"
+      description: "The version in the app's bottom bar, such as `proto-wizard-1.9.7` (tap it to open About this build). Add the line under it too: the build checksum, and \"custom\" if it says so."
+      placeholder: "proto-wizard-1.9.7 · 8a5438a6"
     validations:
       required: true
   - type: textarea
@@ -37,12 +37,26 @@ body:
     attributes:
       label: Where in the app
       options:
+        - Setting up (the first run)
         - Receiving or checking Muse's key
-        - Encrypting (service, details, last look)
-        - Sending (Save or Copy), the Receipt or Sent items
-        - Setup & reset, or About this build
-        - Somewhere else (say where below)
+        - Encrypting (service, details, One last look)
+        - Sending (Save or Copy), the Receipt, or Sent to Muse
+        - Setup & reset (the gear button)
+        - About this build
+        - Somewhere else (say where under What happened)
         - Don't know
+    validations:
+      required: false
+  - type: dropdown
+    id: key-type
+    attributes:
+      label: Key type
+      description: Muse's key, as it starts on the app's key screens.
+      options:
+        - Post-quantum (age1pq1…, 1,959 characters)
+        - Classic (age1…, 62 characters)
+        - Don't know
+        - Not relevant
     validations:
       required: false
   - type: input
@@ -56,6 +70,6 @@ body:
     id: shown
     attributes:
       label: What the app showed
-      description: An error message, or a screenshot. Check first that it shows no credential, key or blob.
+      description: An error message, or a screenshot. Check first that it shows no credential, key, blob, recipient, fingerprint or key hash, and crop or cover any that it does.
     validations:
       required: false

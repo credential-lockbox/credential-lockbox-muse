@@ -1,6 +1,7 @@
 # config.yml and security_contact.yml are copies of credential-lockbox/.github's
-# (.github/ISSUE_TEMPLATE/): change them there and here together. A repository
-# with its own ISSUE_TEMPLATE folder gets none of the organization's templates.
+# (.github/ISSUE_TEMPLATE/), and so is feature_request.yml apart from its Area
+# options: change them there and here together. A repository with its own
+# ISSUE_TEMPLATE folder gets none of the organization's templates.
 blank_issues_enabled: false
 contact_links:
   - name: Report a security problem (privately)
