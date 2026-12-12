@@ -9,46 +9,7 @@
 import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import * as schema from "./schema";
-
-const AGE_HEADER = "age-encryption.org/v1";
-
-/**
- * Shape-check a candidate blob the same way Ciphertext Intake does.
- * Returns an error message, or null when the blob is well-formed.
- */
-function blobShapeError(blob: string): string | null {
-  if (blob.length < 200 || blob.length > 65536) {
-    return `Blob must be 200–65536 characters long (got ${blob.length}).`;
-  }
-  // Printable ASCII only (base64 alphabet plus padding, single line).
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(blob)) {
-    return "Blob must be a single line of base64 characters.";
-  }
-  let decoded: Buffer;
-  try {
-    decoded = Buffer.from(blob, "base64");
-  } catch {
-    return "Blob does not base64-decode.";
-  }
-  // Canonical round-trip: rejects padding/alphabet tricks Buffer tolerates.
-  if (decoded.toString("base64") !== blob) {
-    return "Blob is not canonical base64.";
-  }
-  const head = decoded.subarray(0, 4096).toString("latin1");
-  const headerEnd = head.indexOf("\n---");
-  if (headerEnd === -1) {
-    return "Blob has no complete age header.";
-  }
-  const lines = head.slice(0, headerEnd).split("\n");
-  if (lines[0] !== AGE_HEADER) {
-    return "Blob does not start with the age v1 header.";
-  }
-  const stanzas = lines.filter((line) => line.startsWith("-> "));
-  if (stanzas.length !== 1 || !stanzas[0]?.startsWith("-> X25519 ")) {
-    return "Blob must have exactly one X25519 recipient stanza.";
-  }
-  return null;
-}
+import { RECIPIENT_INPUT_CAP, blobShapeError, recipientShapeError } from "./keyShapes";
 
 async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -122,7 +83,7 @@ type ReleaseInfoRow = typeof schema.releaseInfo.$inferSelect;
 
 /** The build version this server code ships with. The release-info row is
  * seeded to match it, so a fresh install reports "no release available". */
-const CURRENT_BUILD_VERSION = "proto-wizard-1.9.6";
+const CURRENT_BUILD_VERSION = "proto-wizard-1.9.7";
 
 /** The version of the Setup flow this build ships. Setup re-runs at
  * launch only when the user's completed setupVersion differs from it
@@ -183,21 +144,6 @@ function releaseResponse(row: ReleaseInfoRow) {
     storeName: row.storeName || DEFAULT_STORE_NAME,
     setupVersion: row.setupVersion || CURRENT_SETUP_VERSION,
   };
-}
-
-/** Shape-check a candidate recipient (an age X25519 public key) the same
- * way the page does. Returns an error message, or null when well-formed. */
-function recipientShapeError(recipient: string): string | null {
-  if (!recipient.startsWith("age1")) {
-    return "Recipient must be an age public key (it starts with “age1”).";
-  }
-  if (recipient.length !== 62) {
-    return `Recipient must be 62 characters long (got ${recipient.length}).`;
-  }
-  if (!/^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/.test(recipient)) {
-    return "Recipient contains a character that doesn't belong in an age key.";
-  }
-  return null;
 }
 
 type DeliverySlotRow = typeof schema.deliverySlot.$inferSelect;
@@ -632,9 +578,9 @@ export const Actions = {
 
   setDelivery: defineAction({
     description:
-      "Writes the Delivery Slot: the recipient key (a public age key) to deliver with the app's next launch, plus an optional service label to pre-fill on Encrypt Step 1 and an optional reason (e.g. 'rotation' for a planned key rotation — wording data for the page only; no gate or check reads it). For Muse only: call it before presenting the app, never while the user is looking at it. Overwrites any delivery already waiting, and persists the recipient (with its reason) immediately, so it survives launches.",
+      "Writes the Delivery Slot: the recipient key (a public age key, classic age1… or post-quantum age1pq1…) to deliver with the app's next launch, plus an optional service label to pre-fill on Encrypt Step 1 and an optional reason (e.g. 'rotation' for a planned key rotation — wording data for the page only; no gate or check reads it). For Muse only: call it before presenting the app, never while the user is looking at it. Overwrites any delivery already waiting, and persists the recipient (with its reason) immediately, so it survives launches.",
     request: z.object({
-      recipient: z.string().trim().min(1).max(200),
+      recipient: z.string().trim().min(1).max(RECIPIENT_INPUT_CAP),
       serviceLabel: z.string().trim().min(1).max(200).optional(),
       reason: z.string().trim().min(1).max(100).optional(),
     }),
