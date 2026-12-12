@@ -14,7 +14,8 @@ This source is a web artifact: a TypeScript Space.
 - `server/src/schema.ts`: the schema.
 - `test/`: `bun test` checks `keyShapes.ts` against a copy of the core's table (compare the two by hand when either changes) and against the core's pinned test vectors (`test/vectors/`, copied byte for byte from the core repository's `test/`). It also checks the migration journal (`drizzle/meta/_journal.json`): each entry's file exists, and each `when` is later than the one before, since drizzle skips a migration older than the newest one an install has applied.
 - `drizzle/`: the Drizzle SQL migrations.
-- `space.json`: the runtime and the slug.
+- `space.json`: the runtime, the slug, and `platformVersion`, the Space platform version the install was last built on (the platform sets it during a build; the repo copies it from the install).
+- `bun.lock`: the dependency versions the platform resolved for the installed build, copied from the install. It can't be used outside the platform as it is: its `@hatch/space-sdk` entry is a file path on the platform (`/opt/hatch/...`), its workspace name is a template placeholder, and its format (`lockfileVersion` 2) needs bun 1.4.0 or later, while `package.json` pins `bun@1.3.10`. An older bun ignores it, and a plain `bun install` rewrites it. See #25.
 
 ## How a Space is built and shipped
 
